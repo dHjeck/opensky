@@ -2,4 +2,5 @@
 
 ## 2026-12-17
 
+- [语音意图评估](working/voice-intent.md)　记录 GB10 上两种快速模型对办公室对话与快捷命令的区分结果，供语音入口选型。应用行为保持不变。
 - [Windows 应用路径](working/windows-app-paths.md)　修复 Chrome 已安装但不在 `PATH` 时出现的 `spawn chrome.exe ENOENT`。Chrome、Edge、Word、Excel 和 VS Code 优先读取 Windows 应用注册路径，保留常用安装目录回退。本机同时适配 Opensky 0.8.0。
