@@ -138,6 +138,12 @@ Opensky asks before downloading a package and before restarting. The updater che
 - After 0.8.0, Opensky also stores how far you got in setup, your shortcut, where its icon appears and whether voice is on.
 - Opensky stores custom instructions and connection preferences in plain text in Electron’s user data directory. Keep secrets out of custom instructions.
 
+## Windows app lookup
+
+For Chrome, Edge, Word, Excel and VS Code, Opensky reads the default value of the requested executable’s Windows App Paths key. A registration for the current user takes priority over a machine-wide one. These registrations can point outside standard install folders. Only trust registrations and binaries you control.
+
+Opensky checks for an existing local file with the expected name. It rejects command-line arguments, network paths and redirected files. It launches the full path without a shell and leaves the registry and `PATH` unchanged.
+
 ## Linux permissions
 
 On GNOME with Wayland, Opensky uses the desktop portal. GNOME asks first and shows an indicator while sharing is on. Stop ends the sharing session, and only a new command or voice session starts another. If you let GNOME remember the choice, Opensky keeps a restore token in its settings folder, readable only by your user. To paste text your keyboard layout can’t type, Opensky briefly puts it on the clipboard, then restores what was there unless you copied something new.

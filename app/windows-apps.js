@@ -8,6 +8,11 @@ const office = (exe) => [
   "Microsoft Office/Office16/" + exe,
 ];
 const apps = {
+  chrome: {
+    label: "Google Chrome",
+    paths: ["Google/Chrome/Application/chrome.exe"],
+    user: "Google/Chrome/Application/chrome.exe",
+  },
   edge: {
     label: "Microsoft Edge",
     paths: ["Microsoft/Edge/Application/msedge.exe"],
@@ -39,6 +44,57 @@ function isFile(file) {
   }
 }
 
+const hives = { HKCU: 0x80000001, HKLM: 0x80000002 };
+let regGetValue;
+function registryPath(hive, exe, view) {
+  regGetValue ??= require("koffi")
+    .load("advapi32.dll")
+    .func(
+      "int32_t __stdcall RegGetValueW(intptr_t, const char16_t *, const char16_t *, uint32_t, void *, void *, _Inout_ uint32_t *)",
+    );
+  // Only the default string value. Windows expands REG_EXPAND_SZ for us.
+  const flags = (view === 64 ? 0x10000 : 0x20000) | 0x02 | 0x04;
+  const buffer = Buffer.alloc(32768 * 2);
+  const size = [buffer.length];
+  const result = regGetValue(
+    hives[hive] | 0, // Predefined HKEYs are sign-extended LONGs.
+    "Software\\Microsoft\\Windows\\CurrentVersion\\App Paths\\" + exe,
+    null,
+    flags,
+    null,
+    buffer,
+    size,
+  );
+  if (result === 0 && size[0] >= 2)
+    return buffer.toString("utf16le", 0, size[0] - 2);
+}
+
+function registeredFile(exe, read, exists) {
+  if (!read) return;
+  for (const hive of ["HKCU", "HKLM"]) {
+    for (const view of [64, 32]) {
+      let file;
+      try {
+        file = read(hive, exe, view);
+      } catch {
+        continue;
+      }
+      if (typeof file !== "string") continue;
+      if (file.startsWith('"') && file.endsWith('"')) file = file.slice(1, -1);
+      // App Paths must name a single local executable, never a command line.
+      if (
+        /^[a-z]:\\/i.test(file) &&
+        !/[\x00-\x1f<>:"/|?*]/.test(file.slice(2)) &&
+        !/[. ]\\/.test(file) &&
+        path.normalize(file) === file &&
+        path.basename(file).toLowerCase() === exe.toLowerCase() &&
+        exists(file)
+      )
+        return file;
+    }
+  }
+}
+
 let getPackages;
 function registered(family) {
   // A size query checks registration for this user without listing their apps.
@@ -52,11 +108,13 @@ function registered(family) {
   return result === 122 && count.readUInt32LE() > 0; // ERROR_INSUFFICIENT_BUFFER
 }
 
-// No PATH search. Only fixed locations or an exact packaged app ID can launch.
+// No PATH search. Only allowlisted executables or an exact packaged app ID.
 async function openWindowsApp(
   name,
   {
     env = process.env,
+    // An injected environment must not use the host's registry.
+    readAppPath = env === process.env ? registryPath : undefined,
     exists = isFile,
     installed = registered,
     run = spawn,
@@ -70,6 +128,7 @@ async function openWindowsApp(
       candidates.push(path.join(root, relative));
   };
   const args = [];
+  let file;
   if (app.id) {
     try {
       if (installed(app.id.split("!")[0])) add(env.SystemRoot, "explorer.exe");
@@ -78,6 +137,7 @@ async function openWindowsApp(
     }
     args.push("shell:AppsFolder\\" + app.id);
   } else {
+    file = registeredFile(path.basename(app.paths[0]), readAppPath, exists);
     for (const root of new Set([
       env.ProgramFiles,
       env.ProgramW6432,
@@ -86,7 +146,7 @@ async function openWindowsApp(
       for (const relative of app.paths) add(root, relative);
     if (app.user) add(env.LOCALAPPDATA, app.user);
   }
-  const file = candidates.find(exists);
+  file ??= candidates.find(exists);
   if (!file)
     throw Error(
       app.label + " was not found in a standard Windows installation.",

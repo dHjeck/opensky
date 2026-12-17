@@ -19,7 +19,10 @@ const programs = {
   notepad: ["TextEdit", "notepad.exe"],
 };
 const appNames = [...Object.keys(programs), ...folders];
-if (process.platform === "win32") appNames.push(...windowsApps);
+if (process.platform === "win32")
+  appNames.push(
+    ...windowsApps.filter((name) => !Object.hasOwn(programs, name)),
+  );
 // Names models often use for the same programs.
 const aliases = {
   safari: "browser",

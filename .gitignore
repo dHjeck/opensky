@@ -14,3 +14,14 @@ vendor/
 *.key
 coverage/
 preferences.json
+/test/
+models/
+*.gguf
+*.ggml
+*.safetensors
+*.onnx
+*.ckpt
+*.pth
+*.pt
+ggml-*.bin
+/docs/参考资料/*/
