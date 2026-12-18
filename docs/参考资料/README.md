@@ -58,3 +58,9 @@
 模型文件将实际配置放在 `thinker_config` 下。按该配置加载，音频编码器有 18 层，帧表示为 896 维，经过两层投影后得到解码器使用的 1024 维序列。在 Transformers 中分别可取 `last_hidden_state` 和 `pooler_output`。后者仍有时间维度。对单条发言的有效帧按列计算均值与总体标准差，拼为 2048 维向量，接一个线性层和 sigmoid 即可得到说给助手的分数。对话对象分数不能授权执行命令。
 
 GB10 的 vLLM 实现在 `_process_audio_input` 中调用音频编码器，再按每个音频的有效长度切分结果。若接入服务，应逐段统计并按请求返回分数，不能对整个批次混合池化。流式分块还需按同一发言累计有效帧并消除重叠。只取得转写文本的客户端无法复用这次前向计算。ASR 解码前就决定是否提前退出，还需要服务支持跳过解码。参见[里程碑判断和试验证据](../working/voice-intent.md#共享编码器试训)。
+
+## 轻量上下文分类器
+
+2026-12-18 参考 TCL 的 [Whisper 模型卡](https://huggingface.co/TCLResearchEurope/int_wakeup-whisper_base-ctx20-ft4)和 [Context Transformer 源码](https://github.com/TCLResearchEurope/intelligent_wakeup/blob/main/experiments/audio_experiments/wakeup_model/context_transformer.py)。其英语模型先冻结音频编码器，训练 4 层、256 维的因果 Transformer，后续再微调当前轮编码器顶部 4 层。微调后，历史仍依赖冻结版本。这里只借鉴结构，未使用 TCL 的训练集或权重。
+
+本轮对照在 [Chorus-Duplex](https://huggingface.co/datasets/BiggestWave/Chorus-Duplex) 中文合成语音上沿用冻结的 Qwen3-ASR-0.6B。当前轮和历史轮共享同一组投影后特征。外挂最多看此前 20 轮和当前发言，使用 2 层、64 维、4 个注意力头。说话人按首次出现分配局部编号，助手单列。接入时需要获得说话人和时间边界，并缓存已播完的助手发言向量。本次直接使用标注边界和角色，历史只用当前开口前可知的状态，未结束的话不读取音频向量。详见[里程碑判断和试验证据](../working/voice-intent.md#上下文与交谈对象切换)。
