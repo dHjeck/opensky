@@ -50,3 +50,11 @@
 - 重点报告非助手发言每小时误接次数、无称呼首句召回、切换后误接、转回后的漏接、危险命令误放行数、语音结束到首个可执行动作的 P50 与 P95。另记冷启动、热运行、峰值占用和模型切换。合成数据无法衡量真实转头、混响和远近变化。
 
 [本地核对索引](../../test/result/latest/README.md)保存当日程序输出。项目未接入候选模型，未启用持续录音或新增外部数据流。
+
+## Qwen3-ASR 共享编码器
+
+2026-12-18 对照 [Qwen3-ASR-0.6B 配置](https://huggingface.co/Qwen/Qwen3-ASR-0.6B/blob/main/config.json)、[Qwen 官方实现](https://github.com/QwenLM/Qwen3-ASR/blob/main/qwen_asr/core/transformers_backend/modeling_qwen3_asr.py)、[Transformers 5.19.0](https://github.com/huggingface/transformers/blob/v5.19.0/src/transformers/models/qwen3_asr/modeling_qwen3_asr.py) 与 [vLLM 0.29.0](https://github.com/vllm-project/vllm/blob/v0.29.0/vllm/model_executor/models/qwen3_asr.py)。语音模型权重和上述三个项目使用 Apache-2.0。实验只读取原权重，未改动上游实现。
+
+模型文件将实际配置放在 `thinker_config` 下。按该配置加载，音频编码器有 18 层，帧表示为 896 维，经过两层投影后得到解码器使用的 1024 维序列。在 Transformers 中分别可取 `last_hidden_state` 和 `pooler_output`。后者仍有时间维度。对单条发言的有效帧按列计算均值与总体标准差，拼为 2048 维向量，接一个线性层和 sigmoid 即可得到说给助手的分数。对话对象分数不能授权执行命令。
+
+GB10 的 vLLM 实现在 `_process_audio_input` 中调用音频编码器，再按每个音频的有效长度切分结果。若接入服务，应逐段统计并按请求返回分数，不能对整个批次混合池化。流式分块还需按同一发言累计有效帧并消除重叠。只取得转写文本的客户端无法复用这次前向计算。ASR 解码前就决定是否提前退出，还需要服务支持跳过解码。参见[里程碑判断和试验证据](../working/voice-intent.md#共享编码器试训)。
