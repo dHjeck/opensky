@@ -5,11 +5,11 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const [, , dir, scale = ""] = process.argv; const exe = process.env.EXE || "";
 const out = path.resolve("shots/" + path.basename(path.resolve(dir)) + scale); fs.mkdirSync(out, { recursive: true });
 let failed = 0; const say = (ok, name, more = "") => { if (!ok) failed++; console.log((ok ? "PASS " : "FAIL ") + path.basename(path.resolve(dir)).slice(0,5) + " " + name + (scale && " @" + scale), more); };
-let plan = [], n = 0; const dump = path.resolve("dump"); fs.mkdirSync(dump, { recursive: true });
+let plan = [], n = 0, heard = [], pics = []; const dump = path.resolve("dump"); fs.mkdirSync(dump, { recursive: true });
 http.createServer((req, res) => {
   let b = ""; req.on("data", (d) => (b += d)); req.on("end", async () => {
     const body = JSON.parse(b || "{}"); const all = JSON.stringify(body.messages || "").match(/data:image\/jpeg;base64,([^"]+)/g) || [];
-    if (0) fs.writeFileSync(path.join(out, ++n + ".jpg"), Buffer.from(all.at(-1).split(",")[1], "base64"));
+    heard.push(Date.now() + " " + JSON.stringify((body.messages || []).slice(-3).map((m) => [m.role, typeof m.content === "string" ? m.content.slice(0, 400) : (m.content || []).filter((c) => c.type === "text").map((c) => c.text.slice(0, 400))]))); if (all.length) pics.push(Buffer.from(all.at(-1).split(",")[1], "base64"));
     let steps = plan.shift(); if (typeof steps === "function") steps = await steps(); steps = steps?.map((s) => ({ effect: "none", ...s }));
     const message = steps ? { role: "assistant", content: null, tool_calls: [{ id: "c" + Date.now(), type: "function", function: { name: "desktop", arguments: JSON.stringify({ steps }) } }] } : { role: "assistant", content: "All finished." };
     setTimeout(() => { res.setHeader("content-type", "application/json"); res.end(JSON.stringify({ choices: [{ index: 0, finish_reason: steps ? "tool_calls" : "stop", message }] })); }, 0);
@@ -61,11 +61,12 @@ async function page(port, match) {
     "a long text": [[[{ action: "click", ...(await T("t")) }, { action: "type", text: long }]], async (v) => v.t === long],
     "select and replace a word": [[[{ action: "double_click", ...(await T("a", 25)) }, { action: "type", text: "Bye" }]], async (v) => v.a === "Bye there" || (process.platform === "win32" && v.a === "Byethere"), '$("a").value="Hello there"'],
   };
-  for (const [name, [plans, right, before]] of Object.entries(cases)) for (let i = 0; i < 4; i++) {
+  for (const [name, [plans, right, before]] of Object.entries(cases)) if (!process.env.ONLY || process.env.ONLY.split(",").includes(name)) for (let i = 0; i < +(process.env.N || 4); i++) {
+    heard = []; pics = [];
     await t("reset()"); if (before) await t(before + ";1"); await wait(900);
     const t0 = Date.now(); const seen = await ask("Please do " + name + " " + i, plans); const took = Date.now() - t0;
     const v = JSON.parse(await t('JSON.stringify({log,a:$("a").value,b:$("b").value,t:$("t").value,top:$("pages").scrollTop,hover:$("hover").textContent})')); const last = JSON.parse(seen.at(-1)); const ok = await right(v);
-    say(ok && last[0] === "done", name, took + " ms " + (last[0] === "done" ? "done" : seen.at(-1)) + (ok ? "" : " GOT " + JSON.stringify({ ...v, log: v.log.slice(-12) }).slice(0, 700))); await wait(500);
+    say(ok && last[0] === "done", name, took + " ms " + (last[0] === "done" ? "done" : seen.at(-1)) + (ok ? "" : " GOT " + JSON.stringify({ ...v, log: v.log.slice(-12) }).slice(0, 700))); if (!(ok && last[0] === "done")) { for (const h of heard) console.log("   heard", h.slice(0, 1200)); pics.forEach((p, k) => fs.writeFileSync(path.join(out, name.replaceAll(" ", "-") + "-" + i + "-" + k + ".jpg"), p)); console.log("   seen", seen.join(" ; ").slice(0, 600)); } await wait(500);
   }
   try { console.log(fs.readFileSync(path.join(out, "why.log"), "utf8").split("\n").map((l) => "WHY " + l).join("\n")); } catch {} const odd = errors.split("\n").filter((l) => /TypeError|Uncaught|Unhandled/.test(l)); if (odd.length) console.log("ERRORS", odd.slice(0, 5).join("\n"));
   console.log(failed ? failed + " FAILED" : "ALL PASSED"); app.kill(); target.kill(); process.exit(failed ? 1 : 0);
